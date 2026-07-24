@@ -1,112 +1,59 @@
 """
-Task Management CRUD API
-Build a complete REST API that manages a to-do list using FastAPI and SQLite database storage.
+Task Management REST API
+FastAPI service configured with abstract TaskRepository persistence (PostgreSQL / In-Memory).
 
-This module provides all required CRUD operations, request validations, custom error handlers,
-and bonus functionality (statistics, query filters, reset endpoint) backed by SQLite database persistence.
+Provides full interactive Swagger UI documentation at root `/` for testing GET, POST, PUT, DELETE operations.
 """
 
 import os
-import sqlite3
-from contextlib import contextmanager
 from typing import List, Dict, Any, Optional
 
-from fastapi import FastAPI, Request, Response, status
+from fastapi import FastAPI, Request, Response, status, Depends
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
+import redis
+
+from repository import TaskRepository, get_repository
 
 # ==============================================================================
-# FASTAPI APP INITIALIZATION
+# OPENAPI TAGS & METADATA
 # ==============================================================================
 
-app = FastAPI(
-    title="Task API",
-    description=(
-        "A lightweight, professional Task Management REST API built with FastAPI "
-        "backed by SQLite persistence. Great for learning basic CRUD concepts."
-    ),
-    version="1.0"
-)
-
-# ==============================================================================
-# SQLITE DATABASE CONFIGURATION & HELPERS
-# ==============================================================================
-
-DB_FILE = os.path.join(os.path.dirname(__file__), "tasks.db")
-
-# Default sample tasks for database seeding
-DEFAULT_TASKS = [
-    {"title": "Learn FastAPI", "done": False},
-    {"title": "Build SQLite Database", "done": False},
-    {"title": "Master REST APIs", "done": True},
+tags_metadata = [
+    {
+        "name": "Tasks",
+        "description": "Complete CRUD operations for managing task items (Create, Read, Update, Delete).",
+    },
+    {
+        "name": "System & Analytics",
+        "description": "System health checks, Redis cache ping, database statistics, and reset actions.",
+    },
 ]
 
+app = FastAPI(
+    title="Task Management API",
+    description="""
+# 🚀 Task Management REST API
 
-@contextmanager
-def get_db():
-    """
-    Context manager for SQLite database connections.
-    Ensures row_factory is set to sqlite3.Row for dictionary-like column access,
-    commits transactions automatically, and guarantees connection closure.
-    """
-    conn = sqlite3.connect(DB_FILE)
-    conn.row_factory = sqlite3.Row
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+Welcome to the official interactive **Swagger UI** for the Task Management API!
 
+Built with **FastAPI**, **PostgreSQL**, **Redis**, and **Docker Compose**. Storage is completely decoupled behind an abstract `TaskRepository` interface.
 
-def row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
-    """
-    Helper function to convert a sqlite3.Row object into a standard dictionary
-    with proper type casting (e.g. converting integer 0/1 to boolean for 'done').
-    """
-    return {
-        "id": row["id"],
-        "title": row["title"],
-        "done": bool(row["done"])
-    }
+### 🌟 Key Capabilities:
+- 📋 **CRUD Operations**: Test `GET`, `POST`, `PUT`, and `DELETE` endpoints directly below.
+- 💾 **PostgreSQL Persistence**: Data survives container restarts via named volumes.
+- ⚡ **Redis Integration**: Ping the active Redis cache using `/redis-ping`.
+- 📊 **Real-time Analytics**: Query database statistics using `/stats`.
 
-
-def init_db():
-    """
-    Initializes the SQLite database.
-    Creates the 'tasks' table if it does not exist and seeds initial sample tasks
-    only if the table is completely empty.
-    """
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS tasks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                done BOOLEAN NOT NULL DEFAULT 0
-            )
-        """)
-
-        cursor.execute("SELECT COUNT(*) FROM tasks")
-        count = cursor.fetchone()[0]
-
-        if count == 0:
-            cursor.executemany(
-                "INSERT INTO tasks (title, done) VALUES (?, ?)",
-                [(t["title"], 1 if t["done"] else 0) for t in DEFAULT_TASKS]
-            )
-
-
-@app.on_event("startup")
-def startup_event():
-    """
-    FastAPI startup event trigger to ensure the database and table schema are initialized
-    and seeded before accepting incoming API traffic.
-    """
-    init_db()
+---
+*Click any endpoint below and press **"Try it out"** to test live API requests!*
+""",
+    version="1.0.0",
+    openapi_tags=tags_metadata,
+    docs_url="/",
+    redoc_url="/redoc"
+)
 
 
 # ==============================================================================
@@ -115,25 +62,24 @@ def startup_event():
 
 class Task(BaseModel):
     """
-    Representation of a Task resource in responses.
+    Representation of a Task resource in API responses.
     """
-    id: int
-    title: str
-    done: bool
+    id: int = Field(..., example=1, description="Unique task identifier")
+    title: str = Field(..., example="Learn FastAPI & Docker", description="Task title description")
+    done: bool = Field(..., example=False, description="Completion status flag")
 
 
 class TaskCreate(BaseModel):
     """
-    Schema for creating a new Task.
+    Schema for creating a new Task item.
     """
-    title: str
+    title: str = Field(..., example="Buy Milk & Groceries", description="Task title (required, non-empty)")
 
     @field_validator("title", mode="before")
     @classmethod
     def validate_title(cls, value: Any) -> str:
         """
-        Validates the task title.
-        Ensures it is a string, not empty, and does not consist purely of whitespace.
+        Validates task title to ensure string type and non-empty content.
         """
         if value is None:
             raise ValueError("Title is required")
@@ -141,21 +87,21 @@ class TaskCreate(BaseModel):
             raise ValueError("Title must be a valid string")
         if not value.strip():
             raise ValueError("Title is required")
-        return value
+        return value.strip()
 
 
 class TaskUpdate(BaseModel):
     """
-    Schema for updating an existing Task's details.
+    Schema for updating an existing Task's attributes.
     """
-    title: Optional[str] = None
-    done: Optional[bool] = None
+    title: Optional[str] = Field(None, example="Updated Task Title", description="Optional new title")
+    done: Optional[bool] = Field(None, example=True, description="Optional completion status boolean")
 
     @field_validator("title", mode="before")
     @classmethod
     def validate_title(cls, value: Any) -> Optional[str]:
         """
-        Validates the updated title if provided.
+        Validates updated title if provided.
         """
         if value is None:
             return None
@@ -163,13 +109,13 @@ class TaskUpdate(BaseModel):
             raise ValueError("Title must be a valid string")
         if not value.strip():
             raise ValueError("Title is required")
-        return value
+        return value.strip()
 
     @field_validator("done", mode="before")
     @classmethod
     def validate_done(cls, value: Any) -> Optional[bool]:
         """
-        Validates the 'done' flag to ensure it is boolean.
+        Validates done flag to ensure boolean type.
         """
         if value is None:
             return None
@@ -179,14 +125,14 @@ class TaskUpdate(BaseModel):
 
 
 # ==============================================================================
-# CUSTOM ERROR / VALIDATION HANDLER
+# CUSTOM ERROR HANDLER
 # ==============================================================================
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     """
-    Custom exception handler to catch validation errors and map them to HTTP 400 Bad Request
-    with a neat, user-friendly JSON structure: {"error": "<message>"}.
+    Custom exception handler mapping validation errors to structured 400 Bad Request JSON payloads.
+    Format: {"error": "<message>"}
     """
     errors = exc.errors()
     if not errors:
@@ -195,13 +141,11 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             content={"error": "Invalid input data"}
         )
 
-    # Inspect the first validation error to return a clear, localized message
     error = errors[0]
     loc = error.get("loc", [])
     msg = error.get("msg", "")
     err_type = error.get("type", "")
 
-    # Target specific fields for custom error mapping
     if "title" in loc:
         if err_type == "missing" or "Title is required" in msg:
             return JSONResponse(
@@ -227,7 +171,6 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             content={"error": "Invalid task ID format"}
         )
 
-    # General cleanup fallback
     clean_msg = msg.replace("Value error, ", "").replace("Assertion failed, ", "")
     return JSONResponse(
         status_code=status.HTTP_400_BAD_REQUEST,
@@ -236,109 +179,51 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 
 # ==============================================================================
-# API ENDPOINTS
+# TASK ENDPOINTS (CRUD)
 # ==============================================================================
-
-@app.get(
-    "/",
-    summary="Get API Info",
-    description="Returns metadata about this task API, including version and available entry points."
-)
-async def get_root() -> Dict[str, Any]:
-    """
-    Root endpoint offering a simple entrypoint summary for API consumers.
-    """
-    return {
-        "name": "Task API",
-        "version": "1.0",
-        "endpoints": [
-            "/tasks"
-        ]
-    }
-
-
-@app.get(
-    "/health",
-    summary="Health Check",
-    description="Used for system health check status monitoring. Returns okay if the server is healthy."
-)
-async def get_health() -> Dict[str, str]:
-    """
-    Simple status check route to ensure server availability.
-    """
-    return {
-        "status": "ok"
-    }
-
 
 @app.get(
     "/tasks",
     response_model=List[Task],
-    summary="Get Tasks list",
-    description=(
-        "Retrieves a list of all active tasks. "
-        "Allows optional filtering by done state and text searching in titles."
-    )
+    tags=["Tasks"],
+    summary="Get all tasks",
+    description="Retrieves a list of all active tasks. Supports optional filtering by `done` state and text `search` in titles."
 )
 async def get_tasks(
     done: Optional[bool] = None,
-    search: Optional[str] = None
+    search: Optional[str] = None,
+    repo: TaskRepository = Depends(get_repository)
 ) -> List[Dict[str, Any]]:
     """
-    Fetch all tasks from SQLite database, optionally filtering them by completion status or search term.
+    Fetch tasks with optional status and search filters.
     """
-    query = "SELECT id, title, done FROM tasks"
-    conditions = []
-    params = []
-
-    # Filter tasks by completion status if request parameter 'done' is given
-    if done is not None:
-        conditions.append("done = ?")
-        params.append(1 if done else 0)
-
-    # Filter tasks by keyword search in the title (case-insensitive)
-    if search is not None:
-        conditions.append("LOWER(title) LIKE ?")
-        params.append(f"%{search.strip().lower()}%")
-
-    if conditions:
-        query += " WHERE " + " AND ".join(conditions)
-
-    query += " ORDER BY id ASC"
-
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute(query, params)
-        rows = cursor.fetchall()
-        return [row_to_dict(row) for row in rows]
+    return repo.get_all(done=done, search=search)
 
 
 @app.get(
     "/tasks/{id}",
     response_model=Task,
-    summary="Get single task",
-    description="Retrieves details of a specific task by its unique ID. Returns 404 if not found."
+    tags=["Tasks"],
+    summary="Get single task by ID",
+    description="Retrieves details of a specific task by its ID. Returns 404 if not found."
 )
-async def get_task(id: int) -> Any:
+async def get_task(
+    id: int,
+    repo: TaskRepository = Depends(get_repository)
+) -> Any:
     """
-    Retrieve one specific task by its unique integer identifier from SQLite database.
+    Retrieve task by ID.
     """
-    # Reject non-positive IDs
     if id <= 0:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content={"error": "Task ID must be a positive integer"}
         )
 
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT id, title, done FROM tasks WHERE id = ?", (id,))
-        row = cursor.fetchone()
+    task = repo.get_by_id(id)
+    if task:
+        return task
 
-        if row:
-            return row_to_dict(row)
-
-    # Task with the given ID wasn't found
     return JSONResponse(
         status_code=status.HTTP_404_NOT_FOUND,
         content={"error": "Task not found"}
@@ -349,163 +234,152 @@ async def get_task(id: int) -> Any:
     "/tasks",
     response_model=Task,
     status_code=status.HTTP_201_CREATED,
-    summary="Create a task",
-    description=(
-        "Saves a new task into SQLite. Generates the next available unique ID "
-        "and sets completion status ('done') to False by default."
-    )
+    tags=["Tasks"],
+    summary="Create a new task",
+    description="Creates a new task with given title. Generates auto-incrementing ID and defaults `done` to False."
 )
-async def create_task(task_in: TaskCreate) -> Dict[str, Any]:
+async def create_task(
+    task_in: TaskCreate,
+    repo: TaskRepository = Depends(get_repository)
+) -> Dict[str, Any]:
     """
-    Creates and stores a new task in SQLite database.
+    Create a new task.
     """
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute(
-            "INSERT INTO tasks (title, done) VALUES (?, ?)",
-            (task_in.title, 0)
-        )
-        new_id = cursor.lastrowid
-
-    return {
-        "id": new_id,
-        "title": task_in.title,
-        "done": False
-    }
+    return repo.create(task_in.title)
 
 
 @app.put(
     "/tasks/{id}",
     response_model=Task,
+    tags=["Tasks"],
     summary="Update task details",
-    description=(
-        "Updates title and/or done status of an existing task. "
-        "Returns 404 for unknown IDs, and 400 for empty requests/validation issues."
-    )
+    description="Updates title and/or done status of an existing task. Returns 404 if not found, 400 for empty update payload."
 )
-async def update_task(id: int, task_update: TaskUpdate) -> Any:
+async def update_task(
+    id: int,
+    task_update: TaskUpdate,
+    repo: TaskRepository = Depends(get_repository)
+) -> Any:
     """
-    Updates specific attributes (title, done) of a target task in SQLite database.
+    Update task details by ID.
     """
-    # Reject non-positive IDs
     if id <= 0:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content={"error": "Task ID must be a positive integer"}
         )
 
-    # Ensure the user has passed at least one updated field
     if task_update.title is None and task_update.done is None:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content={"error": "At least one of 'title' or 'done' must be updated"}
         )
 
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT id, title, done FROM tasks WHERE id = ?", (id,))
-        existing = cursor.fetchone()
-
-        if not existing:
-            return JSONResponse(
-                status_code=status.HTTP_404_NOT_FOUND,
-                content={"error": "Task not found"}
-            )
-
-        new_title = task_update.title if task_update.title is not None else existing["title"]
-        new_done = task_update.done if task_update.done is not None else bool(existing["done"])
-
-        cursor.execute(
-            "UPDATE tasks SET title = ?, done = ? WHERE id = ?",
-            (new_title, 1 if new_done else 0, id)
+    updated_task = repo.update(id, title=task_update.title, done=task_update.done)
+    if not updated_task:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"error": "Task not found"}
         )
 
-    return {
-        "id": id,
-        "title": new_title,
-        "done": new_done
-    }
+    return updated_task
 
 
 @app.delete(
     "/tasks/{id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete task",
-    description="Deletes a task by its ID. Returns 204 No Content upon success, 404 if not found."
+    tags=["Tasks"],
+    summary="Delete task by ID",
+    description="Deletes a task by ID. Returns 204 No Content on success, 404 if task does not exist."
 )
-async def delete_task(id: int) -> Response:
+async def delete_task(
+    id: int,
+    repo: TaskRepository = Depends(get_repository)
+) -> Response:
     """
-    Removes a task from SQLite database storage.
+    Delete task by ID.
     """
-    # Reject non-positive IDs
     if id <= 0:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content={"error": "Task ID must be a positive integer"}
         )
 
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT id FROM tasks WHERE id = ?", (id,))
-        row = cursor.fetchone()
+    deleted = repo.delete(id)
+    if not deleted:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"error": "Task not found"}
+        )
 
-        if not row:
-            return JSONResponse(
-                status_code=status.HTTP_404_NOT_FOUND,
-                content={"error": "Task not found"}
-            )
-
-        cursor.execute("DELETE FROM tasks WHERE id = ?", (id,))
-        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ==============================================================================
-# BONUS / OPTIONAL ENDPOINTS
+# SYSTEM & ANALYTICS ENDPOINTS
 # ==============================================================================
 
 @app.get(
-    "/stats",
-    summary="Get database stats",
-    description="Retrieves overview stats, including total number of tasks, completed count, and open count."
+    "/health",
+    tags=["System & Analytics"],
+    summary="System Health Check",
+    description="Returns server status 'ok' if application is healthy."
 )
-async def get_stats() -> Dict[str, int]:
+async def get_health() -> Dict[str, str]:
     """
-    Calculate summary statistics directly in SQLite using aggregate SQL queries.
+    Health check status endpoint.
     """
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) FROM tasks")
-        total = cursor.fetchone()[0] or 0
+    return {"status": "ok"}
 
-        cursor.execute("SELECT COUNT(*) FROM tasks WHERE done = 1")
-        done_count = cursor.fetchone()[0] or 0
 
-    open_count = total - done_count
+@app.get(
+    "/redis-ping",
+    tags=["System & Analytics"],
+    summary="Redis Cache Ping",
+    description="Pings the Redis cache server to verify connection health."
+)
+async def ping_redis() -> Dict[str, Any]:
+    """
+    Ping Redis cache server.
+    """
+    redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+    try:
+        r = redis.Redis.from_url(redis_url, socket_timeout=2)
+        pong = r.ping()
+        return {"status": "ok", "redis_ping": pong}
+    except Exception as e:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "error", "message": f"Redis connection failed: {str(e)}"}
+        )
 
-    return {
-        "total": total,
-        "done": done_count,
-        "open": open_count
-    }
+
+@app.get(
+    "/stats",
+    tags=["System & Analytics"],
+    summary="Get Task Analytics Stats",
+    description="Returns aggregate count statistics: total tasks, completed count, and open count."
+)
+async def get_stats(
+    repo: TaskRepository = Depends(get_repository)
+) -> Dict[str, int]:
+    """
+    Calculate summary statistics.
+    """
+    return repo.get_stats()
 
 
 @app.post(
     "/reset",
-    summary="Reset database to defaults",
-    description="Clears all dynamic tasks and resets tasks list to default static startup state."
+    tags=["System & Analytics"],
+    summary="Reset database to default tasks",
+    description="Clears all task items and repopulates initial default task data."
 )
-async def reset_tasks() -> Dict[str, str]:
+async def reset_tasks(
+    repo: TaskRepository = Depends(get_repository)
+) -> Dict[str, str]:
     """
-    Cleans SQLite database and repopulates the standard starting values.
+    Reset task dataset to default state.
     """
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute("DELETE FROM tasks")
-        # Reset AUTOINCREMENT counter sequence in SQLite
-        cursor.execute("DELETE FROM sqlite_sequence WHERE name = 'tasks'")
-        cursor.executemany(
-            "INSERT INTO tasks (title, done) VALUES (?, ?)",
-            [(t["title"], 1 if t["done"] else 0) for t in DEFAULT_TASKS]
-        )
-
+    repo.reset()
     return {"message": "Tasks reset to default state"}

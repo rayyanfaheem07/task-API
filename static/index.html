@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Task Control Center | Enterprise Management System</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Custom Stylesheet -->
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <!-- Background Glow Blobs -->
+    <div class="bg-blur blob-1"></div>
+    <div class="bg-blur blob-2"></div>
+
+    <div class="app-container">
+        <!-- Header Navigation -->
+        <header class="app-header">
+            <div class="brand">
+                <div class="logo-icon">
+                    <i class="fa-solid fa-layer-group"></i>
+                </div>
+                <div class="brand-text">
+                    <h1>Task<span class="gradient-text">Flow</span></h1>
+                    <p class="subtitle">PostgreSQL & Redis Backed API Dashboard</p>
+                </div>
+            </div>
+
+            <div class="header-actions">
+                <div class="system-status-badge" id="system-status">
+                    <span class="status-dot green"></span>
+                    <span class="status-label">Postgres Connected</span>
+                </div>
+                <button class="btn btn-secondary btn-sm" onclick="pingRedis()">
+                    <i class="fa-solid fa-bolt"></i> Ping Redis
+                </button>
+                <a href="/docs" target="_blank" class="btn btn-outline btn-sm">
+                    <i class="fa-solid fa-code"></i> Swagger API Docs
+                </a>
+            </div>
+        </header>
+
+        <!-- Stats Overview Cards -->
+        <section class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-icon total-icon">
+                    <i class="fa-solid fa-list-check"></i>
+                </div>
+                <div class="stat-info">
+                    <span class="stat-label">Total Tasks</span>
+                    <h2 class="stat-value" id="stat-total">0</h2>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon open-icon">
+                    <i class="fa-regular fa-clock"></i>
+                </div>
+                <div class="stat-info">
+                    <span class="stat-label">Pending Tasks</span>
+                    <h2 class="stat-value" id="stat-open">0</h2>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon done-icon">
+                    <i class="fa-solid fa-circle-check"></i>
+                </div>
+                <div class="stat-info">
+                    <span class="stat-label">Completed Tasks</span>
+                    <h2 class="stat-value" id="stat-done">0</h2>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon redis-icon">
+                    <i class="fa-solid fa-database"></i>
+                </div>
+                <div class="stat-info">
+                    <span class="stat-label">Cache Health</span>
+                    <h2 class="stat-value status-text-green" id="stat-redis">Active</h2>
+                </div>
+            </div>
+        </section>
+
+        <!-- Main Task Management Container -->
+        <main class="main-card glass-panel">
+            <!-- Creation & Control Bar -->
+            <div class="control-section">
+                <form id="create-task-form" class="task-form">
+                    <div class="input-wrapper">
+                        <i class="fa-solid fa-plus input-icon"></i>
+                        <input type="text" id="task-title-input" placeholder="Add a new task title..." required autocomplete="off">
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-glow">
+                        <i class="fa-solid fa-plus"></i> Add Task
+                    </button>
+                </form>
+
+                <div class="toolbar">
+                    <!-- Search Input -->
+                    <div class="search-box">
+                        <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                        <input type="text" id="search-input" placeholder="Search tasks..." oninput="handleSearch()">
+                    </div>
+
+                    <!-- Filter Tabs -->
+                    <div class="filter-tabs">
+                        <button class="filter-tab active" data-filter="all" onclick="setFilter('all')">All</button>
+                        <button class="filter-tab" data-filter="open" onclick="setFilter('open')">Pending</button>
+                        <button class="filter-tab" data-filter="done" onclick="setFilter('done')">Completed</button>
+                    </div>
+
+                    <!-- Actions -->
+                    <div class="toolbar-actions">
+                        <button class="btn btn-danger-outline btn-sm" onclick="resetTasks()" title="Reset to default task list">
+                            <i class="fa-solid fa-rotate-left"></i> Reset Defaults
+                        </button>
+                        <button class="btn btn-icon btn-sm" onclick="fetchTasks()" title="Refresh task list">
+                            <i class="fa-solid fa-rotate"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Task List Container -->
+            <div class="task-list-wrapper">
+                <div id="loading-spinner" class="spinner-container hidden">
+                    <div class="spinner"></div>
+                    <span>Loading tasks...</span>
+                </div>
+
+                <ul id="task-list" class="task-list">
+                    <!-- Dynamic tasks inserted here via app.js -->
+                </ul>
+
+                <div id="empty-state" class="empty-state hidden">
+                    <div class="empty-icon">
+                        <i class="fa-solid fa-clipboard-list"></i>
+                    </div>
+                    <h3>No tasks found</h3>
+                    <p>Add a new task above or try clearing your search filter.</p>
+                </div>
+            </div>
+        </main>
+
+        <!-- Footer -->
+        <footer class="app-footer">
+            <p>Task Control Center &bull; Powered by <strong>FastAPI</strong>, <strong>PostgreSQL</strong> & <strong>Redis</strong></p>
+        </footer>
+    </div>
+
+    <!-- Edit Task Modal -->
+    <div id="edit-modal" class="modal-backdrop hidden">
+        <div class="modal-card glass-panel">
+            <div class="modal-header">
+                <h3>Edit Task Details</h3>
+                <button class="close-btn" onclick="closeEditModal()">&times;</button>
+            </div>
+            <form id="edit-task-form">
+                <input type="hidden" id="edit-task-id">
+                <div class="form-group">
+                    <label for="edit-task-title">Task Title</label>
+                    <input type="text" id="edit-task-title" required>
+                </div>
+                <div class="form-group checkbox-group">
+                    <label class="custom-checkbox">
+                        <input type="checkbox" id="edit-task-done">
+                        <span class="checkmark"></span>
+                        Mark as Completed
+                    </label>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeEditModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- Script File -->
+    <script src="/static/app.js"></script>
+</body>
+</html>
