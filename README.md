@@ -1,17 +1,17 @@
 # Task Management CRUD API
 
-A clean, modern REST API that manages a to-do list built using Python 3.10+, FastAPI, and in-memory list storage (no database required).
+A clean, modern REST API that manages a to-do list built using Python 3.10+, FastAPI, and SQLite database storage.
 
 ## Description
 
-This project provides a robust, professional backend boilerplate for a simple Task Management application. It showcases key concepts of developing REST APIs in Python using **FastAPI** and **Pydantic**. 
+This project provides a robust, professional backend boilerplate for a simple Task Management application. It showcases key concepts of developing REST APIs in Python using **FastAPI**, **Pydantic**, and standard SQL queries via Python's built-in **`sqlite3`** library. 
 
 It handles complete CRUD actions, custom request and type validation, structured error responses, endpoint documentation with Swagger, and supplementary task statistics and state-reset functionality.
 
 ## Features
 
-- **In-Memory Storage**: Uses a Python list to manage task state (volatile, resets on server restart).
-- **Task Resource CRUD**: Fully implemented Create, Read, Update, and Delete endpoints.
+- **SQLite Database Storage**: Uses built-in `sqlite3` to manage task state (`tasks.db`) with full database persistence.
+- **Task Resource CRUD**: Fully implemented Create, Read, Update, and Delete endpoints backed by standard SQL queries.
 - **Request Input Validation**: Checks for missing fields, empty titles, whitespace-only entries, invalid path ID values, and incorrect datatypes.
 - **Custom Error Interceptor**: Maps default validation schemas to custom-formatted `400 Bad Request` JSON payloads: `{"error": "<message>"}`.
 - **Swagger Interactive Documentation**: Automatically accessible out-of-the-box.
@@ -25,6 +25,7 @@ It handles complete CRUD actions, custom request and type validation, structured
 
 - **Language**: Python 3.10+
 - **Framework**: FastAPI
+- **Database**: SQLite 3 (Python standard library `sqlite3`)
 - **Web Server**: Uvicorn
 - **Data Validation**: Pydantic v2
 
@@ -123,7 +124,7 @@ Navigate to the following URL in your web browser to test all endpoints:
 **Response (201 Created):**
 ```json
 {
-  "id": 2,
+  "id": 4,
   "title": "Buy Milk",
   "done": false
 }
@@ -147,8 +148,8 @@ Navigate to the following URL in your web browser to test all endpoints:
 **Response (200 OK):**
 ```json
 {
-  "total": 2,
-  "done": 0,
+  "total": 3,
+  "done": 1,
   "open": 2
 }
 ```
@@ -160,7 +161,8 @@ Navigate to the following URL in your web browser to test all endpoints:
 ```text
 task-api/
 │
-├── main.py            # API logic, schemas, endpoints, and error validation handlers
+├── main.py            # API logic, schemas, endpoints, SQLite queries, and error validation handlers
+├── tasks.db           # SQLite database file (created automatically on startup)
 ├── requirements.txt   # Third-party dependency definitions
 ├── README.md          # Project documentation
 ├── .gitignore         # Version control ignore definitions

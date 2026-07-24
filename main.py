@@ -1,16 +1,20 @@
 """
 Task Management CRUD API
-Build a complete REST API that manages a to-do list using FastAPI and in-memory storage.
+Build a complete REST API that manages a to-do list using FastAPI and SQLite database storage.
 
 This module provides all required CRUD operations, request validations, custom error handlers,
-and bonus functionality (statistics, query filters, reset endpoint) in a structured manner.
+and bonus functionality (statistics, query filters, reset endpoint) backed by SQLite database persistence.
 """
+
+import os
+import sqlite3
+from contextlib import contextmanager
+from typing import List, Dict, Any, Optional
 
 from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
-from typing import List, Dict, Any, Optional
 
 # ==============================================================================
 # FASTAPI APP INITIALIZATION
@@ -20,27 +24,89 @@ app = FastAPI(
     title="Task API",
     description=(
         "A lightweight, professional Task Management REST API built with FastAPI "
-        "using in-memory list storage. Great for learning basic CRUD concepts."
+        "backed by SQLite persistence. Great for learning basic CRUD concepts."
     ),
     version="1.0"
 )
 
 # ==============================================================================
-# IN-MEMORY DATABASE & CONFIGURATION
+# SQLITE DATABASE CONFIGURATION & HELPERS
 # ==============================================================================
 
-# Default starting list of tasks
+DB_FILE = os.path.join(os.path.dirname(__file__), "tasks.db")
+
+# Default sample tasks for database seeding
 DEFAULT_TASKS = [
-    {
-        "id": 1,
-        "title": "Learn FastAPI",
-        "done": False
-    }
+    {"title": "Learn FastAPI", "done": False},
+    {"title": "Build SQLite Database", "done": False},
+    {"title": "Master REST APIs", "done": True},
 ]
 
-# State variables for holding tasks and generating autoincrement IDs
-tasks: List[Dict[str, Any]] = list(DEFAULT_TASKS)
-task_id_counter: int = 1
+
+@contextmanager
+def get_db():
+    """
+    Context manager for SQLite database connections.
+    Ensures row_factory is set to sqlite3.Row for dictionary-like column access,
+    commits transactions automatically, and guarantees connection closure.
+    """
+    conn = sqlite3.connect(DB_FILE)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
+    """
+    Helper function to convert a sqlite3.Row object into a standard dictionary
+    with proper type casting (e.g. converting integer 0/1 to boolean for 'done').
+    """
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "done": bool(row["done"])
+    }
+
+
+def init_db():
+    """
+    Initializes the SQLite database.
+    Creates the 'tasks' table if it does not exist and seeds initial sample tasks
+    only if the table is completely empty.
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                done BOOLEAN NOT NULL DEFAULT 0
+            )
+        """)
+
+        cursor.execute("SELECT COUNT(*) FROM tasks")
+        count = cursor.fetchone()[0]
+
+        if count == 0:
+            cursor.executemany(
+                "INSERT INTO tasks (title, done) VALUES (?, ?)",
+                [(t["title"], 1 if t["done"] else 0) for t in DEFAULT_TASKS]
+            )
+
+
+@app.on_event("startup")
+def startup_event():
+    """
+    FastAPI startup event trigger to ensure the database and table schema are initialized
+    and seeded before accepting incoming API traffic.
+    """
+    init_db()
 
 
 # ==============================================================================
@@ -219,20 +285,32 @@ async def get_tasks(
     search: Optional[str] = None
 ) -> List[Dict[str, Any]]:
     """
-    Fetch all tasks, optionally filtering them by completion status or search term.
+    Fetch all tasks from SQLite database, optionally filtering them by completion status or search term.
     """
-    filtered_tasks = tasks
+    query = "SELECT id, title, done FROM tasks"
+    conditions = []
+    params = []
 
     # Filter tasks by completion status if request parameter 'done' is given
     if done is not None:
-        filtered_tasks = [t for t in filtered_tasks if t["done"] == done]
+        conditions.append("done = ?")
+        params.append(1 if done else 0)
 
     # Filter tasks by keyword search in the title (case-insensitive)
     if search is not None:
-        search_query = search.strip().lower()
-        filtered_tasks = [t for t in filtered_tasks if search_query in t["title"].lower()]
+        conditions.append("LOWER(title) LIKE ?")
+        params.append(f"%{search.strip().lower()}%")
 
-    return filtered_tasks
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
+
+    query += " ORDER BY id ASC"
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(query, params)
+        rows = cursor.fetchall()
+        return [row_to_dict(row) for row in rows]
 
 
 @app.get(
@@ -243,7 +321,7 @@ async def get_tasks(
 )
 async def get_task(id: int) -> Any:
     """
-    Retrieve one specific task by its unique integer identifier.
+    Retrieve one specific task by its unique integer identifier from SQLite database.
     """
     # Reject non-positive IDs
     if id <= 0:
@@ -252,9 +330,13 @@ async def get_task(id: int) -> Any:
             content={"error": "Task ID must be a positive integer"}
         )
 
-    for task in tasks:
-        if task["id"] == id:
-            return task
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, title, done FROM tasks WHERE id = ?", (id,))
+        row = cursor.fetchone()
+
+        if row:
+            return row_to_dict(row)
 
     # Task with the given ID wasn't found
     return JSONResponse(
@@ -269,24 +351,27 @@ async def get_task(id: int) -> Any:
     status_code=status.HTTP_201_CREATED,
     summary="Create a task",
     description=(
-        "Saves a new task. Generates the next available unique ID "
+        "Saves a new task into SQLite. Generates the next available unique ID "
         "and sets completion status ('done') to False by default."
     )
 )
 async def create_task(task_in: TaskCreate) -> Dict[str, Any]:
     """
-    Creates and stores a new task.
+    Creates and stores a new task in SQLite database.
     """
-    global task_id_counter
-    task_id_counter += 1
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO tasks (title, done) VALUES (?, ?)",
+            (task_in.title, 0)
+        )
+        new_id = cursor.lastrowid
 
-    new_task = {
-        "id": task_id_counter,
+    return {
+        "id": new_id,
         "title": task_in.title,
         "done": False
     }
-    tasks.append(new_task)
-    return new_task
 
 
 @app.put(
@@ -300,7 +385,7 @@ async def create_task(task_in: TaskCreate) -> Dict[str, Any]:
 )
 async def update_task(id: int, task_update: TaskUpdate) -> Any:
     """
-    Updates specific attributes (title, done) of a target task.
+    Updates specific attributes (title, done) of a target task in SQLite database.
     """
     # Reject non-positive IDs
     if id <= 0:
@@ -316,20 +401,30 @@ async def update_task(id: int, task_update: TaskUpdate) -> Any:
             content={"error": "At least one of 'title' or 'done' must be updated"}
         )
 
-    for task in tasks:
-        if task["id"] == id:
-            # Apply patches selectively
-            if task_update.title is not None:
-                task["title"] = task_update.title
-            if task_update.done is not None:
-                task["done"] = task_update.done
-            return task
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, title, done FROM tasks WHERE id = ?", (id,))
+        existing = cursor.fetchone()
 
-    # Task was not found in database
-    return JSONResponse(
-        status_code=status.HTTP_404_NOT_FOUND,
-        content={"error": "Task not found"}
-    )
+        if not existing:
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content={"error": "Task not found"}
+            )
+
+        new_title = task_update.title if task_update.title is not None else existing["title"]
+        new_done = task_update.done if task_update.done is not None else bool(existing["done"])
+
+        cursor.execute(
+            "UPDATE tasks SET title = ?, done = ? WHERE id = ?",
+            (new_title, 1 if new_done else 0, id)
+        )
+
+    return {
+        "id": id,
+        "title": new_title,
+        "done": new_done
+    }
 
 
 @app.delete(
@@ -340,7 +435,7 @@ async def update_task(id: int, task_update: TaskUpdate) -> Any:
 )
 async def delete_task(id: int) -> Response:
     """
-    Removes a task from in-memory database storage.
+    Removes a task from SQLite database storage.
     """
     # Reject non-positive IDs
     if id <= 0:
@@ -349,18 +444,19 @@ async def delete_task(id: int) -> Response:
             content={"error": "Task ID must be a positive integer"}
         )
 
-    global tasks
-    for index, task in enumerate(tasks):
-        if task["id"] == id:
-            tasks.pop(index)
-            # Response 204 must return empty body
-            return Response(status_code=status.HTTP_204_NO_CONTENT)
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id FROM tasks WHERE id = ?", (id,))
+        row = cursor.fetchone()
 
-    # If the task does not exist
-    return JSONResponse(
-        status_code=status.HTTP_404_NOT_FOUND,
-        content={"error": "Task not found"}
-    )
+        if not row:
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content={"error": "Task not found"}
+            )
+
+        cursor.execute("DELETE FROM tasks WHERE id = ?", (id,))
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ==============================================================================
@@ -374,10 +470,16 @@ async def delete_task(id: int) -> Response:
 )
 async def get_stats() -> Dict[str, int]:
     """
-    Calculate simple metrics on the current in-memory task list.
+    Calculate summary statistics directly in SQLite using aggregate SQL queries.
     """
-    total = len(tasks)
-    done_count = sum(1 for t in tasks if t["done"])
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM tasks")
+        total = cursor.fetchone()[0] or 0
+
+        cursor.execute("SELECT COUNT(*) FROM tasks WHERE done = 1")
+        done_count = cursor.fetchone()[0] or 0
+
     open_count = total - done_count
 
     return {
@@ -394,9 +496,16 @@ async def get_stats() -> Dict[str, int]:
 )
 async def reset_tasks() -> Dict[str, str]:
     """
-    Cleans database and repopulates the standard starting values.
+    Cleans SQLite database and repopulates the standard starting values.
     """
-    global tasks, task_id_counter
-    tasks = list(DEFAULT_TASKS)
-    task_id_counter = 1
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM tasks")
+        # Reset AUTOINCREMENT counter sequence in SQLite
+        cursor.execute("DELETE FROM sqlite_sequence WHERE name = 'tasks'")
+        cursor.executemany(
+            "INSERT INTO tasks (title, done) VALUES (?, ?)",
+            [(t["title"], 1 if t["done"] else 0) for t in DEFAULT_TASKS]
+        )
+
     return {"message": "Tasks reset to default state"}
