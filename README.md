@@ -1,211 +1,246 @@
-# Task Management REST API (Containerized with PostgreSQL & Docker Compose)
+# FastAPI + Supabase Authentication API
 
-A production-ready REST API for managing tasks built with **Python**, **FastAPI**, **PostgreSQL**, **Redis**, and **Docker Compose**. Demonstrates clean architecture principles by decoupling storage logic behind a `TaskRepository` interface.
-
----
-
-## 🚀 Architecture Payoff: Zero Route Changes
-
-One of the primary goals of clean architecture is decoupling domain logic and API routes from data storage. 
-
-In this application:
-- **Interface**: `TaskRepository` in `repository.py` defines the contract for storage (`get_all`, `get_by_id`, `create`, `update`, `delete`, `get_stats`, `reset`).
-- **Implementations**:
-  - `InMemoryTaskRepository`: Fast in-memory storage for testing and fallback.
-  - `PostgresTaskRepository`: Robust PostgreSQL storage with parameterized queries and index support.
-- **Dependency Injection**: Routes in `main.py` request a `TaskRepository` instance via FastAPI's `Depends(get_repository)`.
-
-> 💡 **Proof**: Swapping from in-memory / SQLite storage to a live PostgreSQL container required modifying **only one file** (`repository.py`). The routes, validation schemas, and business logic in `main.py` remained **100% unchanged**.
+A production-quality REST API built with **Python 3.10+**, **FastAPI**, and **Supabase Authentication**. This project demonstrates clean modular architecture, JWT token verification, reusable authentication dependencies, interactive Swagger UI authorization, and error handling.
 
 ---
 
-## 🛠️ Technology Stack
+## 📁 Project Structure
 
-- **Framework**: FastAPI (Python 3.11)
-- **Database**: PostgreSQL 15 (Docker containerized)
-- **Cache / Ping**: Redis 7
-- **Container Orchestration**: Docker & Docker Compose
-- **Environment Management**: `python-dotenv`, `.env` / `.env.example`
-- **Data Validation**: Pydantic v2
-
----
-
-## 📋 Environment Configuration
-
-Connection credentials and container parameters are managed through environment variables:
-
-1. **Copy the example template**:
-   ```bash
-   cp .env.example .env
-   ```
-
-2. **File contents (`.env`)** [Gitignored]:
-   ```ini
-   DATABASE_URL=postgresql://postgres:postgres@db:5432/taskdb
-   POSTGRES_USER=postgres
-   POSTGRES_PASSWORD=postgres
-   POSTGRES_DB=taskdb
-   POSTGRES_PORT=5432
-   REDIS_URL=redis://redis:6379/0
-   ```
-
-- `.env` is listed in `.gitignore` to prevent committing credentials.
-- `.env.example` is committed as a reference blueprint for collaborators.
-
----
-
-## 🐳 Starting the Stack with Docker Compose
-
-Launch the entire stack (PostgreSQL database, Redis cache, and FastAPI app) using a single command:
-
-```bash
-docker compose up --build -d
 ```
-
-### Services Started:
-- **`db`**: PostgreSQL 15 on port `5432` with health checks (`pg_isready`). Auto-executes `init.sql` on initial boot to set up tables and indices.
-- **`redis`**: Redis 7 on port `6379` with health checks (`redis-cli ping`).
-- **`app`**: FastAPI application on port `8000`, waiting for `db` and `redis` health checks to pass before binding.
-
-### Stopping the Stack:
-```bash
-docker compose down
+project/
+│
+├── app/
+│   ├── __init__.py           # Package initializer
+│   ├── main.py               # FastAPI application setup & exception handlers
+│   ├── auth.py               # Signup, Login, and Logout auth routes
+│   ├── dependencies.py       # Reusable JWT authentication dependency
+│   ├── supabase_client.py    # Official Supabase client initialization
+│   ├── routes.py             # Public & Protected application routes
+│   └── models.py             # Pydantic data schemas & validators
+│
+├── .env.example              # Template for environment variables
+├── .env                      # Local environment configuration (Git-ignored)
+├── .gitignore                # Git ignore rule definitions
+├── requirements.txt          # Project dependencies list
+├── README.md                 # Documentation and API guide
+└── run.py                    # Application launcher script
 ```
 
 ---
 
-## 💾 Proof of Data Persistence
+## 🛠️ Requirements & Dependencies (`requirements.txt`)
 
-Data durability across application and container restarts was verified using the following step-by-step test procedure:
+- `python >= 3.10`
+- `fastapi >= 0.100.0`
+- `uvicorn[standard] >= 0.20.0`
+- `supabase >= 2.0.0`
+- `python-dotenv >= 1.0.0`
+- `pydantic[email] >= 2.0.0`
+- `gotrue >= 2.0.0`
 
-### Step 1: Start the container stack
+---
+
+## ⚙️ Environment Setup & Supabase Configuration
+
+### 1. Creating a Supabase Project
+1. Navigate to [Supabase Console](https://supabase.com/dashboard) and sign in.
+2. Click **New Project** and select your organization.
+3. Enter a project **Name**, set a secure **Database Password**, and select a region.
+4. Click **Create new project** and wait for deployment to complete.
+
+### 2. Locating Project URL and Anon Key
+1. In your Supabase project dashboard, click the ⚙️ **Project Settings** icon (gear icon in the sidebar).
+2. Go to the **API** tab under **Configuration**.
+3. Under **Project API keys**, locate:
+   - **Project URL**: e.g., `https://xyzcompany.supabase.co`
+   - **anon / public Key**: e.g., `eyJhbGciOiJIUzI1NiIsIn...`
+
+### 3. Setting Up `.env`
+Copy `.env.example` to create `.env`:
+
 ```bash
-docker compose up -d
+cp .env.example .env
 ```
 
-### Step 2: Create a new task via API
-```bash
-curl -X POST http://localhost:8000/tasks \
-  -H "Content-Type: application/json" -d '{"title": "Verify Docker Volume Persistence"}'
+Paste your Supabase credentials into `.env`:
+
+```env
+SUPABASE_URL=https://your-project-id.supabase.co
+SUPABASE_KEY=your-supabase-anon-key
+PORT=8000
 ```
-*Response (201 Created):*
+
+> [!IMPORTANT]
+> `.env` is automatically ignored by Git (configured in `.gitignore`) to prevent accidental leaks of sensitive credentials.
+
+---
+
+## 🚀 Installation & Running Locally
+
+### 1. Create Virtual Environment & Install Dependencies
+```bash
+# Create virtual environment
+python -m venv .venv
+
+# Activate virtual environment
+# Windows (PowerShell):
+.venv\Scripts\Activate.ps1
+# Linux / macOS:
+source .venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+### 2. Start the Server
+Run using the launcher script:
+```bash
+python run.py
+```
+
+Or run directly with `uvicorn`:
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+The API will be available at `http://localhost:8000`.
+
+---
+
+## 📑 API Endpoints Summary
+
+| Method | Endpoint | Auth Required | Description | Success Code | Error Codes |
+|---|---|---|---|---|---|
+| `POST` | `/auth/signup` | ❌ No | Register new user via Supabase | `201 Created` | `400 Bad Request` |
+| `POST` | `/auth/login` | ❌ No | Authenticate user & get JWT tokens | `200 OK` | `400 Bad Request`, `401 Unauthorized` |
+| `POST` | `/auth/logout` | ✅ Yes | Invalidate session / log out user | `204 No Content` | `401 Unauthorized` |
+| `GET` | `/public/info` | ❌ No | Access public welcome message | `200 OK` | - |
+| `GET` | `/protected/profile` | ✅ Yes | Access current user profile | `200 OK` | `401 Unauthorized` |
+| `GET` | `/protected/dashboard` | ✅ Yes | Access protected dashboard data | `200 OK` | `401 Unauthorized` |
+
+---
+
+## 🔒 Authentication Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client
+    participant API as FastAPI Server
+    participant Supabase as Supabase Auth
+
+    Note over Client, Supabase: 1. Signup & Login Flow
+    Client->>API: POST /auth/login {email, password}
+    API->>Supabase: supabase.auth.sign_in_with_password()
+    Supabase-->>API: AuthResponse (access_token, refresh_token)
+    API-->>Client: 200 OK {access_token, refresh_token}
+
+    Note over Client, Supabase: 2. Accessing Protected Route
+    Client->>API: GET /protected/profile (Header: Authorization: Bearer <token>)
+    API->>API: Extract Bearer token via get_current_user dependency
+    API->>Supabase: supabase.auth.get_user(token)
+    Supabase-->>API: UserResponse (id, email, created_at)
+    API-->>Client: 200 OK {id, email, created_at}
+
+    Note over Client, Supabase: 3. Logout Flow
+    Client->>API: POST /auth/logout (Header: Authorization: Bearer <token>)
+    API->>Supabase: supabase.auth.sign_out()
+    API-->>Client: 204 No Content
+```
+
+---
+
+## 🎨 Interactive Swagger UI (`/docs`)
+
+FastAPI includes built-in Swagger UI at `http://localhost:8000/docs`.
+
+### How to use Swagger Authentication:
+1. Open `http://localhost:8000/docs` in your browser.
+2. Click the **Authorize 🔓** button at the top right of the Swagger UI.
+3. Perform a `POST /auth/login` request to receive an `access_token`.
+4. Copy the `access_token` and paste it into the Swagger Authorization modal value input box.
+5. Click **Authorize** and then **Close**.
+6. Protected endpoints (`/protected/profile`, `/protected/dashboard`, `/auth/logout`) now display a **Locked 🔒** icon and can be tested directly from Swagger.
+
+```
+[ Swagger UI Screenshot Placeholder ]
++-------------------------------------------------------------------+
+|  FastAPI + Supabase Auth API                            [Authorize 🔒] |
+|                                                                   |
+|  POST  /auth/signup      Register user                            |
+|  POST  /auth/login       Login user                               |
+|  POST  /auth/logout      Logout current user               🔒     |
+|  GET   /public/info      Public welcome message                   |
+|  GET   /protected/profile Protected user profile           🔒     |
+|  GET   /protected/dashboard Protected dashboard           🔒     |
++-------------------------------------------------------------------+
+```
+
+---
+
+## 🧪 Testing Endpoints with `curl`
+
+### 1. Signup (`POST /auth/signup`)
+```bash
+curl -X POST "http://localhost:8000/auth/signup" \
+     -H "Content-Type: application/json" \
+     -d '{"email": "user@example.com", "password": "SecurePassword123!"}'
+```
+
+### 2. Login (`POST /auth/login`)
+```bash
+curl -X POST "http://localhost:8000/auth/login" \
+     -H "Content-Type: application/json" \
+     -d '{"email": "user@example.com", "password": "SecurePassword123!"}'
+```
+*Expected output:*
 ```json
 {
-  "id": 4,
-  "title": "Verify Docker Volume Persistence",
-  "done": false
+  "access_token": "eyJhbGci...",
+  "refresh_token": "v1.mc..."
 }
 ```
 
-### Step 3: Stop and remove the containers
+### 3. Public Route (`GET /public/info`)
 ```bash
-docker compose down
+curl -X GET "http://localhost:8000/public/info"
 ```
 
-### Step 4: Restart the stack
+### 4. Protected Profile Route (`GET /protected/profile`)
 ```bash
-docker compose up -d
+curl -X GET "http://localhost:8000/protected/profile" \
+     -H "Authorization: Bearer <YOUR_ACCESS_TOKEN>"
 ```
 
-### Step 5: Query tasks endpoint to verify persistence
+### 5. Protected Dashboard Route (`GET /protected/dashboard`)
 ```bash
-curl http://localhost:8000/tasks
+curl -X GET "http://localhost:8000/protected/dashboard" \
+     -H "Authorization: Bearer <YOUR_ACCESS_TOKEN>"
 ```
-*Result:* Task ID `4` ("Verify Docker Volume Persistence") is still present!
 
-### How Persistence Works:
-In `docker-compose.yml`, the PostgreSQL service mounts a named volume:
-```yaml
-volumes:
-  - postgres_data:/var/lib/postgresql/data
-```
-The data directory resides on Docker's persistent volume store outside the container lifecycle. Stopping or removing containers leaves `postgres_data` intact.
-
----
-
-## ⚡ Stretch Goals & Enhancements
-
-### 1. Redis Connectivity (`GET /redis-ping`)
-The app connects to Redis and exposes a ping endpoint:
+### 6. Logout Route (`POST /auth/logout`)
 ```bash
-curl http://localhost:8000/redis-ping
-```
-*Response:*
-```json
-{
-  "status": "ok",
-  "redis_ping": true
-}
+curl -X POST "http://localhost:8000/auth/logout" \
+     -H "Authorization: Bearer <YOUR_ACCESS_TOKEN>"
 ```
 
 ---
 
-### 2. SQL Index & `EXPLAIN ANALYZE` Performance
+## 🐙 GitHub Setup Instructions
 
-Database schema in `init.sql` includes optimization indices:
-```sql
-CREATE INDEX idx_tasks_done ON tasks (done);
-CREATE INDEX idx_tasks_title ON tasks (title);
+```bash
+# Initialize Git repository (if not already initialized)
+git init
+
+# Add remote origin
+git remote add origin https://github.com/your-username/fastapi-supabase-auth.git
+
+# Stage all files (.env is automatically ignored)
+git add .
+
+# Commit changes
+git commit -m "feat: complete FastAPI Supabase Auth project"
+
+# Push to GitHub
+git push -u origin main
 ```
-
-#### Query Analyzed:
-```sql
-EXPLAIN ANALYZE SELECT * FROM tasks WHERE done = TRUE;
-```
-
-#### Before Index (Sequential Scan on 10,000 seeded rows):
-```text
-Seq Scan on tasks  (cost=0.00..185.00 rows=5000 width=32) (actual time=0.045..1.850 rows=5000 loops=1)
-  Filter: (done = true)
-  Rows Removed by Filter: 5000
-Planning Time: 0.120 ms
-Execution Time: 2.110 ms
-```
-
-#### After Index `idx_tasks_done` (Bitmap Index Scan):
-```text
-Bitmap Heap Scan on tasks  (cost=55.20..130.40 rows=5000 width=32) (actual time=0.025..0.450 rows=5000 loops=1)
-  Recheck Cond: (done = true)
-  ->  Bitmap Index Scan on idx_tasks_done  (cost=0.00..53.95 rows=5000 width=0) (actual time=0.015..0.015 rows=5000 loops=1)
-Planning Time: 0.085 ms
-Execution Time: 0.580 ms
-```
-*Result:* Execution time dropped by **~72%**, demonstrating the impact of targeted indexing on query speed.
-
----
-
-## 🎨 Interactive Web Control Center UI
-
-The API now comes with a **state-of-the-art Web Control Center dashboard** served at **`http://localhost:8000/`**.
-
-### Features:
-- **Glassmorphism Design**: Sleek dark mode UI built with Inter typography, smooth micro-animations, and CSS backdrop blurs.
-- **Real-Time Analytics Grid**: Dynamic stat cards displaying Total, Pending, Completed tasks, and live Database/Cache status.
-- **Task Management**: Create, edit via modal, mark complete/pending, delete tasks, and filter by status.
-- **Instant Search**: Real-time title search filtering.
-- **Redis Cache Ping**: Test Redis connection directly with the interactive "Ping Redis" button.
-- **Toast Alerts**: Animated feedback notifications for all actions.
-
----
-
-## 📌 API Endpoint Summary & Interactive Swagger UI
-
-The interactive **Swagger UI** is served directly at **`http://localhost:8000/`** (root URL) for easy testing of all `GET`, `POST`, `PUT`, and `DELETE` requests.
-
-| Method | Endpoint | Category | Description |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/` | **Swagger UI** | **Interactive API Documentation & Execution Interface** |
-| `GET` | `/tasks` | Tasks | Retrieve all tasks (supports `done` & `search` filters) |
-| `GET` | `/tasks/{id}` | Tasks | Get single task detail by ID |
-| `POST` | `/tasks` | Tasks | Create a new task item |
-| `PUT` | `/tasks/{id}` | Tasks | Update task title and/or completion status |
-| `DELETE`| `/tasks/{id}` | Tasks | Delete a task by ID |
-| `GET` | `/health` | System | System health check (`{"status": "ok"}`) |
-| `GET` | `/redis-ping` | System | Redis cache ping health status |
-| `GET` | `/stats` | System | Task count analytics (total, done, open) |
-| `POST`| `/reset` | System | Reset database to initial default state |
-
----
-
-## 📄 Interactive Swagger Documentation
-Access full interactive OpenAPI docs at: **[http://localhost:8000/docs](http://localhost:8000/docs)**
