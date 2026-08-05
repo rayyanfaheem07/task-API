@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from app.auth import router as auth_router
 from app.routes import public_router, protected_router
+from ai_routes import ai_router
 
 # Initialize FastAPI application with custom metadata for OpenAPI / Swagger UI
 app = FastAPI(
@@ -52,6 +53,7 @@ async def custom_validation_exception_handler(request: Request, exc: RequestVali
 app.include_router(auth_router)
 app.include_router(public_router)
 app.include_router(protected_router)
+app.include_router(ai_router)
 
 
 @app.get("/", include_in_schema=False)

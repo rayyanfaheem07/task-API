@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 import redis
 
 from repository import TaskRepository, get_repository
+from ai_routes import ai_router
 
 # ==============================================================================
 # OPENAPI TAGS & METADATA
@@ -24,6 +25,10 @@ tags_metadata = [
     {
         "name": "Tasks",
         "description": "Complete CRUD operations for managing task items (Create, Read, Update, Delete).",
+    },
+    {
+        "name": "AI Background Jobs",
+        "description": "Async AI prompt submission (202 Accepted) and job execution status tracking (A6).",
     },
     {
         "name": "System & Analytics",
@@ -54,6 +59,9 @@ Built with **FastAPI**, **PostgreSQL**, **Redis**, and **Docker Compose**. Stora
     docs_url="/",
     redoc_url="/redoc"
 )
+
+# Include AI & Background Jobs router
+app.include_router(ai_router)
 
 
 # ==============================================================================
@@ -163,6 +171,18 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             return JSONResponse(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content={"error": "Done must be a boolean value"}
+            )
+
+    if "prompt" in loc:
+        if err_type == "missing" or "Prompt is required" in msg:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={"error": "Prompt is required"}
+            )
+        if "Prompt must be" in msg or "type" in err_type or "string" in err_type:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={"error": "Prompt must be a valid non-empty string"}
             )
 
     if "id" in loc:

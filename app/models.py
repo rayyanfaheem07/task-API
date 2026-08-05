@@ -51,3 +51,40 @@ class MessageResponse(BaseModel):
 class ErrorResponse(BaseModel):
     """Standard error response model."""
     error: str
+
+
+# ==============================================================================
+# AI BACKGROUND JOB SCHEMAS (A6)
+# ==============================================================================
+
+class JobCreate(BaseModel):
+    """Schema for submitting a new AI generation job."""
+    prompt: str
+
+    @field_validator("prompt", mode="before")
+    @classmethod
+    def validate_prompt(cls, value: Any) -> str:
+        if value is None:
+            raise ValueError("Prompt is required")
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("Prompt must be a non-empty string")
+        return value.strip()
+
+
+class JobSubmitResponse(BaseModel):
+    """Response model returned when an AI job is accepted (HTTP 202 Accepted)."""
+    job_id: str
+    status: str
+    message: str
+
+
+class JobStatusResponse(BaseModel):
+    """Response model for retrieving background job details (GET /jobs/{job_id})."""
+    job_id: str
+    status: str
+    result: Optional[str] = None
+    error: Optional[str] = None
+    retries: int = 0
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
