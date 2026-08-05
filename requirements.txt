@@ -4,3 +4,4 @@ supabase>=2.0.0
 python-dotenv>=1.0.0
 pydantic[email]>=2.0.0
 gotrue>=2.0.0
+reportlab>=3.6.0

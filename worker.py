@@ -11,6 +11,7 @@ import signal
 import logging
 from repository import get_job_repository, JobRepository
 from ai_service import process_ai_prompt
+from report_service import generate_task_report
 
 # Configure structured logging for background worker
 logging.basicConfig(
@@ -29,9 +30,10 @@ def process_single_job(job: dict, job_repo: JobRepository) -> bool:
        Attempts to mark job status from 'pending' -> 'processing'.
        If another process claimed it or job is completed, returns False immediately.
     2. Execution:
-       Calls process_ai_prompt(prompt).
+       - If prompt == 'REPORT_GENERATION': Calls generate_task_report(job_id) to query SQLite tasks.db and produce PDF.
+       - Otherwise: Calls process_ai_prompt(prompt).
     3. State Transition:
-       - On success: Saves result and marks job 'completed'.
+       - On success: Saves result (text answer or PDF report path) and marks job 'completed'.
        - On exception: Increments retries count. If retries < 3, sets status back to 'pending'.
          After 3 failures, sets status to 'failed' and logs the error.
          
@@ -41,6 +43,7 @@ def process_single_job(job: dict, job_repo: JobRepository) -> bool:
     """
     job_id = job["id"]
     attempt_num = job.get("retries", 0) + 1
+    prompt = job.get("prompt", "")
     
     # 1. Atomic claim (pending -> processing)
     claimed = job_repo.mark_job_processing(job_id)
@@ -48,11 +51,15 @@ def process_single_job(job: dict, job_repo: JobRepository) -> bool:
         logger.info(f"Job {job_id} is already being processed or not in pending state. Skipping.")
         return False
 
-    logger.info(f"Processing job '{job_id}' (Attempt {attempt_num}/3) | Prompt: '{job['prompt']}'")
+    logger.info(f"Processing job '{job_id}' (Attempt {attempt_num}/3) | Prompt/Type: '{prompt}'")
     
     try:
-        # 2. Execute AI processing function
-        result_text = process_ai_prompt(job["prompt"])
+        # 2. Execute job processing function based on job type
+        if prompt == "REPORT_GENERATION":
+            logger.info(f"Generating task PDF report for job '{job_id}' from SQLite tasks.db...")
+            result_text = generate_task_report(job_id)
+        else:
+            result_text = process_ai_prompt(prompt)
         
         # 3. Mark job as completed (idempotent: only updates if status is 'processing')
         completed = job_repo.mark_job_completed(job_id, result_text)

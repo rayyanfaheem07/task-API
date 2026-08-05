@@ -92,11 +92,40 @@ def run_tests():
     assert fail_res["error"] is not None and "Simulated AI completion service failure" in fail_res["error"]
     print(f"[OK] 7. Retries & failure state verified. Status: '{fail_res['status']}', Retries: {fail_res['retries']}/3, Error: '{fail_res['error']}'")
 
-    # 9. Test Non-existent job
+    # 9. Test A8 PDF Report Generation Job
+    print("[REPORT] Testing A8 PDF Report Generation Job...")
+    import os
+    report_submit = client.post("/reports/generate")
+    assert report_submit.status_code == 202, f"Expected 202 Accepted, got {report_submit.status_code}: {report_submit.text}"
+    report_data = report_submit.json()
+    assert "job_id" in report_data, "Report response missing job_id"
+    assert report_data["status"] == "pending", f"Expected 'pending', got {report_data['status']}"
+    rep_job_id = report_data["job_id"]
+    print(f"[OK] 9a. POST /reports/generate returned 202 Accepted. Report Job ID: {rep_job_id}")
+
+    # Process report job with worker
+    run_worker(run_once=True)
+
+    # Verify report status & report_path
+    rep_status_res = client.get(f"/jobs/{rep_job_id}")
+    assert rep_status_res.status_code == 200, f"Expected 200 OK, got {rep_status_res.status_code}"
+    rep_status_data = rep_status_res.json()
+    assert rep_status_data["status"] == "completed", f"Expected 'completed', got {rep_status_data['status']}"
+    assert "report_path" in rep_status_data, "Completed report job missing 'report_path' field"
+    expected_path = f"reports/report_{rep_job_id}.pdf"
+    assert rep_status_data["report_path"] == expected_path, f"Expected '{expected_path}', got '{rep_status_data['report_path']}'"
+
+    # Verify PDF file actually exists on disk
+    full_pdf_disk_path = os.path.join(os.getcwd(), rep_status_data["report_path"])
+    assert os.path.exists(full_pdf_disk_path), f"Generated PDF file not found at {full_pdf_disk_path}"
+    assert os.path.getsize(full_pdf_disk_path) > 0, "Generated PDF file is empty"
+    print(f"[OK] 9b. Report job completed successfully. Verified PDF file at: {expected_path}")
+
+    # 10. Test Non-existent job
     res_404 = client.get("/jobs/non-existent-uuid-1234")
     assert res_404.status_code == 404
     assert res_404.json() == {"error": "Job not found"}
-    print("[OK] 8. GET /jobs/non-existent returns 404 Not Found.")
+    print("[OK] 10. GET /jobs/non-existent returns 404 Not Found.")
 
     print("=" * 70)
     print("ALL TESTS PASSED SUCCESSFULLY!")
