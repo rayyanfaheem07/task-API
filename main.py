@@ -16,6 +16,9 @@ import redis
 
 from repository import TaskRepository, get_repository
 from ai_routes import ai_router
+from triage_routes import triage_router
+from app.auth import router as auth_router
+from app.routes import public_router, protected_router
 
 # ==============================================================================
 # OPENAPI TAGS & METADATA
@@ -29,6 +32,18 @@ tags_metadata = [
     {
         "name": "AI Background Jobs",
         "description": "Async AI prompt submission (202 Accepted) and job execution status tracking (A6).",
+    },
+    {
+        "name": "Triage",
+        "description": "LLM-powered customer support message classification with Pydantic validation.",
+    },
+    {
+        "name": "Public Routes",
+        "description": "Publicly accessible endpoints.",
+    },
+    {
+        "name": "Protected Routes",
+        "description": "Protected endpoints requiring Supabase authentication.",
     },
     {
         "name": "System & Analytics",
@@ -60,8 +75,14 @@ Built with **FastAPI**, **PostgreSQL**, **Redis**, and **Docker Compose**. Stora
     redoc_url="/redoc"
 )
 
-# Include AI & Background Jobs router
+# Include Routers
+app.include_router(auth_router)
+app.include_router(public_router)
+app.include_router(protected_router)
 app.include_router(ai_router)
+app.include_router(triage_router)
+
+
 
 
 # ==============================================================================
