@@ -1,0 +1,51 @@
+[
+  {
+    "id": "billing-01",
+    "text": "I was charged twice for my subscription this month!",
+    "expected_category": "billing",
+    "expected_urgency": "high"
+  },
+  {
+    "id": "billing-02",
+    "text": "Can I get a copy of my payment receipt for last month's invoice?",
+    "expected_category": "billing",
+    "expected_urgency": "normal"
+  },
+  {
+    "id": "bug-01",
+    "text": "The app crashes with error 500 every time I click the upload button.",
+    "expected_category": "bug",
+    "expected_urgency": "high"
+  },
+  {
+    "id": "bug-02",
+    "text": "The task status icon is slightly misaligned on mobile web views.",
+    "expected_category": "bug",
+    "expected_urgency": "normal"
+  },
+  {
+    "id": "feature-01",
+    "text": "Please add a dark mode theme toggle to the user settings page.",
+    "expected_category": "feature",
+    "expected_urgency": "low"
+  },
+  {
+    "id": "feature-02",
+    "text": "It would be great if we could export task lists as CSV files.",
+    "expected_category": "feature",
+    "expected_urgency": "low"
+  },
+  {
+    "id": "other-01",
+    "text": "Just wanted to say your support team did a fantastic job assisting me today!",
+    "expected_category": "other",
+    "expected_urgency": "low"
+  },
+  {
+    "id": "ambiguous-01",
+    "text": "I tried doing the thing but it says maybe later or something vague.",
+    "expected_category": "other",
+    "expected_urgency": "low",
+    "max_confidence": 0.5
+  }
+]
